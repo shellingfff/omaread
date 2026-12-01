@@ -168,6 +168,10 @@ Reading
 | `?` | help |
 | `q` / Esc | back to the library |
 
+The status line hides three seconds after a book opens or the pointer leaves
+the bottom edge. Move the pointer to the bottom edge to show it again, or
+press `i` to toggle it.
+
 Reading settings (theme, font, size, line height, justification,
 hyphenation, margins, width, columns, pages or scroll, how much of the
 publisher's styling to keep) apply to all books, or to one book when you

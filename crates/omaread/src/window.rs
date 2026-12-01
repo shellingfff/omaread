@@ -41,6 +41,7 @@ const READER: &str = "reader";
 
 /// How long reading position changes settle before they're written.
 const SAVE_DELAY: Duration = Duration::from_millis(800);
+const STATUS_HIDE_DELAY: Duration = Duration::from_secs(3);
 
 const SPEED_SETTING: &str = "reading_speed";
 const PREFS_SETTING: &str = "reader_prefs";
@@ -60,7 +61,7 @@ pub struct Window {
     stack: gtk::Stack,
     library: Rc<LibraryView>,
     reader: Reader,
-    status: Status,
+    status: Rc<Status>,
     toc: Rc<TocView>,
     toc_items: RefCell<Vec<TocItem>>,
     palette: Rc<Palette>,
@@ -199,6 +200,8 @@ struct Status {
     bar: gtk::Box,
     section: gtk::Label,
     position: gtk::Label,
+    hovered: Cell<bool>,
+    hide_timer: Cell<Option<glib::SourceId>>,
 }
 
 impl Window {
@@ -310,12 +313,15 @@ impl Window {
                 }
             }
         });
-        // The player and status line share the bottom of the window with the
-        // page rather than floating over the words being read.
+        // Overlay the status line so showing it leaves the book's layout in
+        // place. The speech player keeps its own space below the book.
+        let book_page = gtk::Overlay::new();
+        book_page.set_child(Some(&reader.view));
+        book_page.add_overlay(&status.bar);
         let reader_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        reader_page.append(&reader.view);
+        reader_page.append(&book_page);
         reader_page.append(&tts_bar.root);
-        reader_page.append(&status.bar);
+        status.watch_pointer(&reader_page, &book_page);
         let reader_overlay = gtk::Overlay::new();
         reader_overlay.set_child(Some(&reader_page));
         reader_overlay.add_overlay(&toc.root);
@@ -689,6 +695,7 @@ impl Window {
         self.push_annotations();
         self.status.section.set_label("");
         self.status.position.set_label("");
+        self.status.hide();
         self.reader.open(book.path.clone(), cfi.as_deref());
 
         let progress = Progress { opened_at: library::now(), ..saved.unwrap_or_default() };
@@ -727,6 +734,7 @@ impl Window {
             self.push_palette();
         }
         self.window.set_title(Some("Omaread"));
+        self.status.hide();
         self.stack.set_visible_child_name(LIBRARY);
         self.library.focus();
     }
@@ -779,6 +787,7 @@ impl Window {
                 self.reader.call("setPrefs", &serde_json::to_string(&self.effective_prefs()).unwrap_or_default());
             }
             Event::BookReady { toc, .. } => {
+                self.status.show();
                 self.toc.set_items(&toc);
                 self.toc_items.replace(toc);
                 if let Some(jump) = self.pending_jump.take() {
@@ -890,6 +899,7 @@ impl Window {
                 eprintln!("omaread: could not open book: {message}\n{stack}");
                 self.show_toast(&format!("Could not open this book: {message}"), true);
                 self.current.take();
+                self.status.hide();
                 self.stack.set_visible_child_name(LIBRARY);
                 self.library.focus();
             }
@@ -2626,10 +2636,7 @@ impl Window {
             (Context::Reader, Action::Last) => call("last"),
             (Context::Reader, Action::Back) => call("back"),
             (Context::Reader, Action::Forward) => call("forward"),
-            (Context::Reader, Action::ToggleStatus) => {
-                let bar = &self.status.bar;
-                bar.set_visible(!bar.is_visible());
-            }
+            (Context::Reader, Action::ToggleStatus) => self.status.toggle(),
             (Context::Reader, Action::ClearOrClose) if self.speech.borrow().is_some() => self.stop_speech(),
             (Context::Reader, Action::ClearOrClose) if self.search.has_hits() => {
                 self.search.clear();
@@ -2747,9 +2754,11 @@ fn file_stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn status_line() -> Status {
+fn status_line() -> Rc<Status> {
     let bar = gtk::Box::builder()
         .valign(gtk::Align::End)
+        .can_target(false)
+        .opacity(0.0)
         .spacing(12)
         .css_classes(["reader-status"])
         .build();
@@ -2762,7 +2771,81 @@ fn status_line() -> Status {
     let position = gtk::Label::builder().xalign(1.0).css_classes(["numeric"]).build();
     bar.append(&section);
     bar.append(&position);
-    Status { bar, section, position }
+    Rc::new(Status { bar, section, position, hovered: Cell::new(false), hide_timer: Cell::new(None) })
+}
+
+impl Status {
+    fn watch_pointer(self: &Rc<Self>, reader_page: &gtk::Box, book_page: &gtk::Overlay) {
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let status = Rc::downgrade(self);
+        let book_page = book_page.downgrade();
+        let moved = move |_: &gtk::EventControllerMotion, _: f64, y: f64| {
+            if let (Some(status), Some(book_page)) = (status.upgrade(), book_page.upgrade()) {
+                let top = f64::from(book_page.height() - status.bar.height());
+                status.set_hovered(y >= top);
+            }
+        };
+        motion.connect_enter(moved.clone());
+        motion.connect_motion(moved);
+        let status = Rc::downgrade(self);
+        motion.connect_leave(move |_| {
+            if let Some(status) = status.upgrade() {
+                status.set_hovered(false);
+            }
+        });
+        reader_page.add_controller(motion);
+    }
+
+    fn set_hovered(self: &Rc<Self>, hovered: bool) {
+        if self.hovered.replace(hovered) == hovered {
+            return;
+        }
+        if hovered {
+            self.show();
+        } else {
+            self.schedule_hide();
+        }
+    }
+
+    fn show(self: &Rc<Self>) {
+        self.bar.set_opacity(1.0);
+        self.schedule_hide();
+    }
+
+    fn hide(&self) {
+        self.cancel_hide();
+        self.bar.set_opacity(0.0);
+    }
+
+    fn toggle(self: &Rc<Self>) {
+        if self.bar.opacity() == 0.0 {
+            self.show();
+        } else {
+            self.hide();
+        }
+    }
+
+    fn schedule_hide(self: &Rc<Self>) {
+        self.cancel_hide();
+        if self.hovered.get() || self.bar.opacity() == 0.0 {
+            return;
+        }
+        let status = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(STATUS_HIDE_DELAY, move || {
+            if let Some(status) = status.upgrade() {
+                status.hide_timer.take();
+                status.bar.set_opacity(0.0);
+            }
+        });
+        self.hide_timer.set(Some(timer));
+    }
+
+    fn cancel_hide(&self) {
+        if let Some(timer) = self.hide_timer.take() {
+            timer.remove();
+        }
+    }
 }
 
 #[cfg(test)]
