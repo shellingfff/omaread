@@ -2,11 +2,10 @@
 
 use std::rc::Rc;
 use gtk::prelude::*;
-use crate::keys::{Action, Context, Keymap};
+use omaread_core::prefs::Flow;
+use crate::keys::{Action, Context, Keymap, Shortcut, reading_size_shortcuts};
 
-type Row = (&'static str, Action, &'static [&'static str]);
-
-fn sections(context: Context) -> Vec<(&'static str, Context, Vec<Row>)> {
+fn sections(context: Context, flow: Flow) -> Vec<(&'static str, Context, Vec<Shortcut>)> {
     use Action::*;
     if context == Context::Library {
         vec![("Library", Context::Library, vec![
@@ -24,23 +23,26 @@ fn sections(context: Context) -> Vec<(&'static str, Context, Vec<Row>)> {
         ])]
     } else {
         vec![
-            ("Reading", Context::Reader, vec![
-                ("Next page", NextPage, &["j", "l", "space", "right", "down", "page_down"]),
-                ("Previous page", PrevPage, &["k", "h", "shift+space", "left", "up", "page_up"]),
-                ("Next chapter", NextSection, &["J", "L"]), ("Previous chapter", PrevSection, &["K", "H"]),
-                ("Start of the text", First, &["gg", "home"]), ("End of the text", Last, &["G", "end"]),
-                ("Back", Back, &["ctrl+o"]), ("Forward", Forward, &["ctrl+i"]),
-                ("Contents", Toc, &["t"]), ("Search", Search, &["/"]),
-                ("Next search result", NextHit, &["n"]), ("Previous search result", PrevHit, &["N"]),
-                ("Bookmark page", ToggleBookmark, &["m"]), ("Bookmarks", Bookmarks, &["'"]),
-                ("Highlights and notes", Highlights, &["A"]), ("Reading settings", Settings, &[","]),
-                ("Bigger text", Bigger, &["+", "="]), ("Smaller text", Smaller, &["-"]),
-                ("Cycle theme", CycleTheme, &["T"]), ("Status line", ToggleStatus, &["i"]),
-                ("Select text from the keyboard", Visual, &["v"]),
-                ("Follow a link or open an image (type its label)", Hints, &["f"]),
-                ("Command palette", CommandLine, &[":"]), ("Help", Help, &["?"]),
-                ("Back to library", Close, &["q"]),
-            ]),
+            ("Reading", Context::Reader, {
+                let mut rows: Vec<Shortcut> = vec![
+                    ("Next page", NextPage, &["j", "l", "space", "right", "down", "page_down"]),
+                    ("Previous page", PrevPage, &["k", "h", "shift+space", "left", "up", "page_up"]),
+                    ("Next chapter", NextSection, &["J", "L"]), ("Previous chapter", PrevSection, &["K", "H"]),
+                    ("Start of the text", First, &["gg", "home"]), ("End of the text", Last, &["G", "end"]),
+                    ("Back", Back, &["ctrl+o"]), ("Forward", Forward, &["ctrl+i"]),
+                    ("Contents", Toc, &["tab", "t"]), ("Search", Search, &["/"]),
+                    ("Next search result", NextHit, &["n"]), ("Previous search result", PrevHit, &["N"]),
+                    ("Bookmark page", ToggleBookmark, &["m"]), ("Bookmarks", Bookmarks, &["'"]),
+                    ("Highlights and notes", Highlights, &["A"]), ("Reading settings", Settings, &[","]),
+                    ("Cycle theme", CycleTheme, &["T"]), ("Status line", ToggleStatus, &["i"]),
+                    ("Select text from the keyboard", Visual, &["v"]),
+                    ("Follow a link or open an image (type its label)", Hints, &["f"]),
+                    ("Command palette", CommandLine, &[":"]), ("Help", Help, &["?"]),
+                    ("Back to library", Close, &["q"]),
+                ];
+                rows.extend_from_slice(reading_size_shortcuts(flow));
+                rows
+            }),
             ("Reading aloud", Context::Reader, vec![
                 ("Play / pause", Speak, &["s"]), ("Next sentence", SentenceNext, &["]"]),
                 ("Previous sentence", SentencePrev, &["["]), ("Faster", Faster, &[">"]),
@@ -118,9 +120,9 @@ impl HelpView {
 
     pub fn is_open(&self) -> bool { self.root.is_visible() }
 
-    pub fn open(&self, context: Context, keymap: &Keymap) {
+    pub fn open(&self, context: Context, keymap: &Keymap, flow: Flow) {
         while let Some(child) = self.content.first_child() { self.content.remove(&child); }
-        for (section, context, rows) in sections(context) {
+        for (section, context, rows) in sections(context, flow) {
             self.content.append(&gtk::Label::builder().label(section).xalign(0.0).css_classes(["heading"]).build());
             for (what, action, defaults) in rows {
                 let keys = keymap.labels(context, action, defaults);

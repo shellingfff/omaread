@@ -38,6 +38,8 @@ pub struct ReaderPrefs {
     /// 0 = as many as fit (up to two), else exactly this many.
     pub columns: u32,
     pub flow: Flow,
+    /// Whole-page zoom in Scroll mode, as a percentage.
+    pub scroll_zoom: u32,
     pub publisher: Publisher,
     pub hide_selection_menu: bool,
     /// `None` follows Omarchy; otherwise a theme id (see [`crate::themes`]).
@@ -56,6 +58,7 @@ impl Default for ReaderPrefs {
             max_width: 720,
             columns: 0,
             flow: Flow::Paginated,
+            scroll_zoom: DEFAULT_SCROLL_ZOOM,
             publisher: Publisher::Keep,
             hide_selection_menu: false,
             theme: None,
@@ -64,6 +67,8 @@ impl Default for ReaderPrefs {
 }
 
 pub const FONT_SIZE: (u32, u32) = (10, 48);
+pub const DEFAULT_SCROLL_ZOOM: u32 = 100;
+pub const SCROLL_ZOOM: (u32, u32) = (50, 200);
 pub const LINE_HEIGHT: (f64, f64) = (1.0, 2.4);
 pub const MARGIN: (u32, u32) = (0, 200);
 pub const MAX_WIDTH: (u32, u32) = (360, 2000);
@@ -72,6 +77,7 @@ impl ReaderPrefs {
     /// Values from a hand-edited or older store, pulled back into range.
     pub fn sanitized(mut self) -> ReaderPrefs {
         self.font_size = self.font_size.clamp(FONT_SIZE.0, FONT_SIZE.1);
+        self.scroll_zoom = self.scroll_zoom.clamp(SCROLL_ZOOM.0, SCROLL_ZOOM.1);
         self.line_height = if self.line_height.is_finite() { self.line_height.clamp(LINE_HEIGHT.0, LINE_HEIGHT.1) } else { 1.5 };
         self.margin = self.margin.clamp(MARGIN.0, MARGIN.1);
         self.max_width = self.max_width.clamp(MAX_WIDTH.0, MAX_WIDTH.1);
@@ -95,18 +101,20 @@ mod tests {
 
     #[test]
     fn round_trips_and_fills_missing_fields() {
-        let p = ReaderPrefs { font_size: 22, theme: Some("light".into()), hide_selection_menu: true, ..Default::default() };
+        let p = ReaderPrefs { font_size: 22, scroll_zoom: 120, theme: Some("light".into()), hide_selection_menu: true, ..Default::default() };
         assert_eq!(ReaderPrefs::from_json(&p.to_json()), Some(p));
         let partial = ReaderPrefs::from_json(r#"{"font_size": 20}"#).unwrap();
         assert_eq!(partial.font_size, 20);
+        assert_eq!(partial.scroll_zoom, 100);
         assert_eq!(partial.line_height, 1.5);
         assert!(!partial.hide_selection_menu);
     }
 
     #[test]
     fn out_of_range_values_are_pulled_back() {
-        let p = ReaderPrefs::from_json(r#"{"font_size": 400, "line_height": 0.1, "columns": 9, "font_family": " "}"#).unwrap();
+        let p = ReaderPrefs::from_json(r#"{"font_size": 400, "scroll_zoom": 300, "line_height": 0.1, "columns": 9, "font_family": " "}"#).unwrap();
         assert_eq!(p.font_size, 48);
+        assert_eq!(p.scroll_zoom, 200);
         assert_eq!(p.line_height, 1.0);
         assert_eq!(p.columns, 2);
         assert_eq!(p.font_family, None);

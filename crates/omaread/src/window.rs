@@ -13,7 +13,7 @@ use omaread_core::annotations::{self, Annotation, Kind};
 use omaread_core::command::{self, Command, ExportFormat};
 use omaread_core::library::{self, Book, Paths};
 use omaread_core::lookup::{self as lookups, LookupContext, LookupResult};
-use omaread_core::prefs::ReaderPrefs;
+use omaread_core::prefs::{DEFAULT_SCROLL_ZOOM, Flow, ReaderPrefs};
 use omaread_core::speech;
 use omaread_core::speed::{ReadingSpeed, format_minutes};
 
@@ -1041,8 +1041,17 @@ impl Window {
         self.book_prefs.borrow().clone().unwrap_or_else(|| self.prefs.borrow().clone())
     }
 
+    fn reading_flow(&self) -> Flow {
+        self.book_prefs.borrow().as_ref().map_or_else(|| self.prefs.borrow().flow, |prefs| prefs.flow)
+    }
+
     fn apply_prefs(&self) {
         let prefs = self.effective_prefs();
+        let zoom = match prefs.flow {
+            Flow::Paginated => 1.0,
+            Flow::Scrolled => f64::from(prefs.scroll_zoom) / 100.0,
+        };
+        self.reader.set_zoom(zoom);
         if prefs.hide_selection_menu && matches!(*self.focus.borrow(), Some(Focus::Text(_))) {
             self.selection_bar.hide();
         }
@@ -1092,6 +1101,13 @@ impl Window {
         }
     }
 
+    fn resize_reading(&self, step: i32) {
+        self.tweak_prefs(|prefs| match prefs.flow {
+            Flow::Paginated => prefs.font_size = prefs.font_size.saturating_add_signed(step),
+            Flow::Scrolled => prefs.scroll_zoom = prefs.scroll_zoom.saturating_add_signed(step * 10),
+        });
+    }
+
     fn open_settings(&self) {
         self.voice.close();
         let scope = if self.book_prefs.borrow().is_some() { Scope::ThisBook } else { Scope::AllBooks };
@@ -1108,7 +1124,7 @@ impl Window {
     }
 
     fn open_help(&self) {
-        self.help.open(self.context(), &self.keymap.borrow());
+        self.help.open(self.context(), &self.keymap.borrow(), self.reading_flow());
     }
 
     fn close_help(&self) {
@@ -2428,7 +2444,7 @@ impl Window {
             };
         }
 
-        let action = self.keymap.borrow_mut().press(context, key, mods);
+        let action = self.keymap.borrow_mut().press(context, key, mods, self.reading_flow());
         match action {
             Some(action) => {
                 self.run(context, action);
@@ -2455,7 +2471,9 @@ impl Window {
             (Context::Help, Action::Close) => self.close_help(),
             (Context::Stats, Action::Move(_, dy)) => self.stats.scroll(dy),
             (Context::Stats, Action::Close) => self.close_stats(),
-            (Context::Reader | Context::Library, Action::CommandLine) => self.palette.open(context, &self.keymap.borrow()),
+            (Context::Reader | Context::Library, Action::CommandLine) => {
+                self.palette.open(context, &self.keymap.borrow(), self.reading_flow());
+            }
             (Context::Reader, Action::Search) => self.open_search(),
             (Context::Reader | Context::Search, Action::NextHit) => self.go_to_hit(self.search.step(1)),
             (Context::Reader | Context::Search, Action::PrevHit) => self.go_to_hit(self.search.step(-1)),
@@ -2477,8 +2495,11 @@ impl Window {
             (Context::Toc, Action::Last) => self.toc.move_cursor(i32::MAX / 2),
             (Context::Toc, Action::Open) => self.toc.activate(),
             (Context::Reader, Action::Settings) => self.open_settings(),
-            (Context::Reader, Action::Bigger) => self.tweak_prefs(|p| p.font_size += 1),
-            (Context::Reader, Action::Smaller) => self.tweak_prefs(|p| p.font_size = p.font_size.saturating_sub(1)),
+            (Context::Reader, Action::Bigger) => self.resize_reading(1),
+            (Context::Reader, Action::Smaller) => self.resize_reading(-1),
+            (Context::Reader, Action::ResetZoom) if self.reading_flow() == Flow::Scrolled => {
+                self.tweak_prefs(|p| p.scroll_zoom = DEFAULT_SCROLL_ZOOM);
+            }
             (Context::Reader, Action::CycleTheme) => self.tweak_prefs(|p| {
                 p.theme = match p.theme.as_deref() {
                     None => Some("light".into()),

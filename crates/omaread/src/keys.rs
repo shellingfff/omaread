@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use gtk::gdk::{Key, ModifierType};
 use omaread_core::config::Keymap as ConfigKeymap;
+use omaread_core::prefs::Flow;
 
 /// How far a visual-mode motion moves the selection's end: the browser's
 /// `Selection.modify` granularities.
@@ -56,6 +57,7 @@ pub enum Action {
     Settings,
     Bigger,
     Smaller,
+    ResetZoom,
     CycleTheme,
     ToggleBookmark,
     Highlights,
@@ -170,6 +172,7 @@ pub const NAMED: &[(&str, Action)] = &[
     ("settings", Action::Settings),
     ("bigger_text", Action::Bigger),
     ("smaller_text", Action::Smaller),
+    ("reset_zoom", Action::ResetZoom),
     ("next_theme", Action::CycleTheme),
     ("bookmark", Action::ToggleBookmark),
     ("highlights", Action::Highlights),
@@ -296,7 +299,7 @@ impl Keymap {
     }
 
     /// The action for a key press, if any. `None` lets the key through.
-    pub fn press(&mut self, context: Context, key: Key, mods: ModifierType) -> Option<Action> {
+    pub fn press(&mut self, context: Context, key: Key, mods: ModifierType, flow: Flow) -> Option<Action> {
         if !self.overrides.is_empty()
             && let Some(action) = self.overrides.get(&(context, key_spec(key, mods)))
         {
@@ -331,7 +334,7 @@ impl Keymap {
             return None;
         } else {
             match context {
-                Context::Reader => reader(key, ch, shift),
+                Context::Reader => reader(key, ch, shift, flow),
                 Context::Library => library(key, ch, shift),
                 Context::Toc => toc(key, ch),
                 Context::Settings => settings(key, ch),
@@ -490,9 +493,26 @@ fn named_or_char(s: &str) -> Option<String> {
     Some(name.to_string())
 }
 
-fn reader(key: Key, ch: Option<char>, shift: bool) -> Option<Action> {
+pub type Shortcut = (&'static str, Action, &'static [&'static str]);
+
+pub fn reading_size_shortcuts(flow: Flow) -> &'static [Shortcut] {
+    match flow {
+        Flow::Paginated => &[
+            ("Bigger text", Action::Bigger, &["+", "="]),
+            ("Smaller text", Action::Smaller, &["-"]),
+        ],
+        Flow::Scrolled => &[
+            ("Zoom in", Action::Bigger, &["+"]),
+            ("Zoom out", Action::Smaller, &["-"]),
+            ("Reset zoom", Action::ResetZoom, &["="]),
+        ],
+    }
+}
+
+fn reader(key: Key, ch: Option<char>, shift: bool, flow: Flow) -> Option<Action> {
     match key {
         Key::space if shift => return Some(Action::PrevPage),
+        Key::Tab if !shift => return Some(Action::Toc),
         Key::space | Key::Right | Key::Down | Key::Page_Down => return Some(Action::NextPage),
         Key::Left | Key::Up | Key::Page_Up => return Some(Action::PrevPage),
         Key::Home => return Some(Action::First),
@@ -514,8 +534,11 @@ fn reader(key: Key, ch: Option<char>, shift: bool) -> Option<Action> {
         'n' => Some(Action::NextHit),
         'N' => Some(Action::PrevHit),
         ',' => Some(Action::Settings),
-        '+' | '=' => Some(Action::Bigger),
-        '-' => Some(Action::Smaller),
+        c @ ('+' | '-' | '=') => {
+            let mut key = [0; 4];
+            let key: &str = c.encode_utf8(&mut key);
+            reading_size_shortcuts(flow).iter().find_map(|&(_, action, keys)| keys.contains(&key).then_some(action))
+        }
         'T' => Some(Action::CycleTheme),
         'm' => Some(Action::ToggleBookmark),
         's' => Some(Action::Speak),
@@ -812,7 +835,7 @@ mod tests {
         let config: omaread_core::config::Config = toml_for_keymap();
         let map = Keymap::new(&config.keymap);
         assert_eq!(map.labels(Context::Reader, Action::Speak, &["s"]), "p");
-        assert_eq!(map.labels(Context::Reader, Action::Toc, &["t"]), "unbound");
+        assert_eq!(map.labels(Context::Reader, Action::Toc, &["tab", "t"]), "tab");
         assert_eq!(map.labels(Context::Reader, Action::Search, &["/"]), "/  t");
         assert_eq!(map.labels(Context::Library, Action::Open, &["enter"]), "enter");
     }
@@ -829,7 +852,7 @@ mod tests {
     fn press(map: &mut Keymap, context: Context, c: char) -> Option<Action> {
         let key = Key::from_name(c.to_string()).expect("a key for every letter");
         let mods = if c.is_uppercase() { ModifierType::SHIFT_MASK } else { ModifierType::empty() };
-        map.press(context, key, mods)
+        map.press(context, key, mods, Flow::Paginated)
     }
 
     #[test]
@@ -838,6 +861,19 @@ mod tests {
         assert_eq!(press(&mut map, Context::Reader, 'j'), Some(Action::NextPage));
         assert_eq!(press(&mut map, Context::Reader, 'k'), Some(Action::PrevPage));
         assert_eq!(press(&mut map, Context::Reader, 'G'), Some(Action::Last));
+    }
+
+    #[test]
+    fn scroll_zoom_keys_and_page_size_keys() {
+        let mut map = Keymap::default();
+        for (key, mods, scroll_action, page_action) in [
+            (Key::minus, ModifierType::empty(), Action::Smaller, Action::Smaller),
+            (Key::plus, ModifierType::SHIFT_MASK, Action::Bigger, Action::Bigger),
+            (Key::equal, ModifierType::empty(), Action::ResetZoom, Action::Bigger),
+        ] {
+            assert_eq!(map.press(Context::Reader, key, mods, Flow::Scrolled), Some(scroll_action));
+            assert_eq!(map.press(Context::Reader, key, mods, Flow::Paginated), Some(page_action));
+        }
     }
 
     #[test]
@@ -875,9 +911,9 @@ mod tests {
         assert_eq!(press(&mut map, Context::Visual, 'w'), Some(Action::Extend(Unit::Word, true)));
         assert_eq!(press(&mut map, Context::Visual, 'b'), Some(Action::Extend(Unit::Word, false)));
         let paren = Key::from_name("parenright").unwrap();
-        assert_eq!(map.press(Context::Visual, paren, ModifierType::SHIFT_MASK), Some(Action::Extend(Unit::Sentence, true)));
+        assert_eq!(map.press(Context::Visual, paren, ModifierType::SHIFT_MASK, Flow::Paginated), Some(Action::Extend(Unit::Sentence, true)));
         let brace = Key::from_name("braceleft").unwrap();
-        assert_eq!(map.press(Context::Visual, brace, ModifierType::SHIFT_MASK), Some(Action::Extend(Unit::Paragraph, false)));
+        assert_eq!(map.press(Context::Visual, brace, ModifierType::SHIFT_MASK, Flow::Paginated), Some(Action::Extend(Unit::Paragraph, false)));
         assert_eq!(press(&mut map, Context::Visual, 'o'), Some(Action::SwapEnds));
         assert_eq!(press(&mut map, Context::Visual, 'y'), Some(Action::Copy));
         // g doesn't wait for a second key here: there's no gg in visual mode.
@@ -892,7 +928,7 @@ mod tests {
         assert_eq!(press(&mut map, Context::Hints, 'g'), Some(Action::HintKey('g')));
         assert_eq!(press(&mut map, Context::Hints, 'a'), Some(Action::HintKey('a')));
         let esc = Key::from_name("Escape").unwrap();
-        assert_eq!(map.press(Context::Hints, esc, ModifierType::empty()), Some(Action::Close));
+        assert_eq!(map.press(Context::Hints, esc, ModifierType::empty(), Flow::Paginated), Some(Action::Close));
     }
 
     #[test]
@@ -910,8 +946,8 @@ mod tests {
     fn question_mark_opens_help_and_help_closes_on_it() {
         let mut map = Keymap::default();
         let question = Key::from_name("question").unwrap();
-        assert_eq!(map.press(Context::Reader, question, ModifierType::empty()), Some(Action::Help));
-        assert_eq!(map.press(Context::Help, question, ModifierType::empty()), Some(Action::Close));
+        assert_eq!(map.press(Context::Reader, question, ModifierType::empty(), Flow::Paginated), Some(Action::Help));
+        assert_eq!(map.press(Context::Help, question, ModifierType::empty(), Flow::Paginated), Some(Action::Close));
         assert_eq!(press(&mut map, Context::Help, 'q'), Some(Action::Close));
     }
 
@@ -946,7 +982,7 @@ mod tests {
         assert_eq!(press(&mut map, Context::Voice, 'k'), Some(Action::Move(0, -1)));
         assert_eq!(press(&mut map, Context::Voice, 'l'), Some(Action::Open));
         let enter = Key::from_name("Return").unwrap();
-        assert_eq!(map.press(Context::Voice, enter, ModifierType::empty()), Some(Action::Open));
+        assert_eq!(map.press(Context::Voice, enter, ModifierType::empty(), Flow::Paginated), Some(Action::Open));
         assert_eq!(press(&mut map, Context::Voice, 's'), Some(Action::Speak));
         assert_eq!(press(&mut map, Context::Voice, 'V'), Some(Action::NextVoice));
         assert_eq!(press(&mut map, Context::Voice, 'q'), Some(Action::Close));
@@ -962,7 +998,7 @@ mod tests {
         let mut map = Keymap::new(&config);
         // The configured keys work…
         let space = Key::from_name("space").unwrap();
-        assert_eq!(map.press(Context::Reader, space, ModifierType::empty()), Some(Action::NextPage));
+        assert_eq!(map.press(Context::Reader, space, ModifierType::empty(), Flow::Paginated), Some(Action::NextPage));
         assert_eq!(press(&mut map, Context::Reader, 'n'), Some(Action::NextPage));
         assert_eq!(press(&mut map, Context::Reader, 'p'), Some(Action::PrevPage));
         // …and the old ones are gone.
@@ -970,7 +1006,9 @@ mod tests {
         assert_eq!(press(&mut map, Context::Reader, 'k'), None);
         // Other actions keep their defaults.
         assert_eq!(press(&mut map, Context::Reader, 't'), Some(Action::Toc));
+        assert_eq!(map.press(Context::Reader, Key::Tab, ModifierType::empty(), Flow::Paginated), Some(Action::Toc));
         // A different context is untouched.
         assert_eq!(press(&mut map, Context::Library, 'j'), Some(Action::Move(0, 1)));
+        assert_eq!(map.press(Context::Library, Key::Tab, ModifierType::empty(), Flow::Paginated), Some(Action::NextShelf));
     }
 }

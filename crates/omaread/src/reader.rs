@@ -107,6 +107,24 @@ pub enum Event {
     PageCrashed { gave_up: bool },
 }
 
+impl Event {
+    fn scale_rect(&mut self, zoom: f64) {
+        let rect = match self {
+            Event::Selection(selection) => &mut selection.rect,
+            Event::Footnote { rect, .. } | Event::AnnotationClick { rect, .. } => rect,
+            _ => return,
+        };
+        if let Some(rect) = rect {
+            // The page sends CSS pixels. GTK overlays use widget coordinates.
+            let scale = |value| (f64::from(value) * zoom).round() as i32;
+            rect.x = scale(rect.x);
+            rect.y = scale(rect.y);
+            rect.width = scale(rect.width);
+            rect.height = scale(rect.height);
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct Selection {
     pub text: String,
@@ -280,7 +298,10 @@ impl Reader {
                         reader.state.borrow_mut().last_cfi = location.cfi.clone();
                         on_event(Event::Relocate(location));
                     }
-                    Ok(event) => on_event(event),
+                    Ok(mut event) => {
+                        event.scale_rect(reader.view.zoom_level());
+                        on_event(event);
+                    }
                     Err(e) => eprintln!("omaread: unreadable message from page ({e}): {json}"),
                 }
             }
@@ -363,6 +384,10 @@ impl Reader {
             state.queued.clear();
         }
         self.view.load_uri(assets::READER_URI);
+    }
+
+    pub fn set_zoom(&self, zoom: f64) {
+        self.view.set_zoom_level(zoom);
     }
 
     /// `globalThis.omaread.<method>(<json args>)`.

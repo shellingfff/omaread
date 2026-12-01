@@ -149,7 +149,7 @@ Reading
 | `J` `K` / `H` `L` | next / previous chapter |
 | `gg` / `G` | start / end of the text |
 | `Ctrl-o` / `Ctrl-i` | back / forward |
-| `t` | table of contents (`j`/`k` move, `h`/`l` fold, Enter go) |
+| Tab / `t` | table of contents (`j`/`k` move, `h`/`l` fold, Enter go) |
 | `/` | search the book (Alt+c case, Alt+w whole words, Alt+d accents) |
 | `n` / `N` | next / previous match (Esc clears) |
 | `:` | command palette: every command, fuzzy; also `:42%`, `:p 120`, `:ch 7`, `:export`, `:stats` |
@@ -162,7 +162,8 @@ Reading
 | `A` / `'` | highlights / bookmarks (`j`/`k`, Enter go, `a` note, `dd` delete) |
 | `:export` | highlights and notes to `~/Documents/Omaread/<title>.md` (`:export json` too) |
 | `,` | reading settings (`j`/`k` move, `h`/`l` change) |
-| `+` / `-` | bigger / smaller text |
+| `+` / `-` / `=` | Scroll mode zoom in, zoom out, reset to 100% |
+| `+` / `-` | Pages mode bigger / smaller text |
 | `T` | cycle theme: Omarchy, light, dark, sepia |
 | `i` | toggle the status line |
 | `?` | help |

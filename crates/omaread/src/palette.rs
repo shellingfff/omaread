@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use omaread_core::fuzzy;
+use omaread_core::prefs::Flow;
 
-use crate::keys::{Action, Context, Keymap};
+use crate::keys::{Action, Context, Keymap, reading_size_shortcuts};
 
 /// A command: what it's called, its keys, and what it does.
 #[derive(Debug, Clone)]
@@ -30,7 +31,7 @@ pub fn reader_commands() -> Vec<Entry> {
     let a = |name, keys: &str, action| Entry { name, keys: keys.into(), run: Run::Action(action) };
     let l = |name, keys: &str, line| Entry { name, keys: keys.into(), run: Run::Line(line) };
     vec![
-        a("Contents", "t", Toc),
+        a("Contents", "tab", Toc),
         a("Search in book", "/", Search),
         a("Highlights and notes", "A", Highlights),
         a("Highlights in all books", "", AllNotes),
@@ -39,8 +40,6 @@ pub fn reader_commands() -> Vec<Entry> {
         a("Select text from the keyboard", "v", Visual),
         a("Follow a link or open an image", "f", Hints),
         a("Reading settings", ",", Settings),
-        a("Bigger text", "+", Bigger),
-        a("Smaller text", "-", Smaller),
         a("Next theme", "T", CycleTheme),
         a("Status line", "i", ToggleStatus),
         a("Next chapter", "J", NextSection),
@@ -141,7 +140,7 @@ impl Palette {
         self.root.is_visible()
     }
 
-    pub fn open(&self, context: Context, keymap: &Keymap) {
+    pub fn open(&self, context: Context, keymap: &Keymap, flow: Flow) {
         let mut commands = match context {
             Context::Library => library_commands(),
             _ => reader_commands(),
@@ -150,15 +149,22 @@ impl Palette {
             if let Run::Action(action) = command.run {
                 let primary = command.keys.as_str();
                 let defaults: &[&str] = match (context, action) {
+                    (Context::Reader, Action::Toc) => &["tab", "t"],
                     (Context::Reader, Action::NextSection) => &["J", "L"],
                     (Context::Reader, Action::PrevSection) => &["K", "H"],
-                    (Context::Reader, Action::Bigger) => &["+", "="],
                     (Context::Reader | Context::Library, Action::First) => &["gg", "home"],
                     (Context::Reader | Context::Library, Action::Last) => &["G", "end"],
                     _ => std::slice::from_ref(&primary),
                 };
                 command.keys = keymap.labels(context, action, defaults);
             }
+        }
+        if context == Context::Reader {
+            commands.extend(reading_size_shortcuts(flow).iter().map(|&(name, action, defaults)| Entry {
+                name,
+                keys: keymap.labels(context, action, defaults),
+                run: Run::Action(action),
+            }));
         }
         self.commands.replace(commands);
         self.context.replace(Some(context));
