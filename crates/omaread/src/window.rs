@@ -758,7 +758,7 @@ impl Window {
             Context::Note
         } else if self.visual.get() {
             Context::Visual
-        } else if self.selection_bar.is_open() {
+        } else if self.focus.borrow().is_some() {
             Context::Selection
         } else {
             Context::Reader
@@ -1033,6 +1033,9 @@ impl Window {
 
     fn apply_prefs(&self) {
         let prefs = self.effective_prefs();
+        if prefs.hide_selection_menu && matches!(*self.focus.borrow(), Some(Focus::Text(_))) {
+            self.selection_bar.hide();
+        }
         self.reader.call("setPrefs", &serde_json::to_string(&prefs).unwrap_or_default());
         let changed = self.theming.borrow_mut().set_book_theme(prefs.theme.as_deref());
         if changed {
@@ -1883,14 +1886,16 @@ impl Window {
         if selection.text.trim().is_empty() {
             return;
         }
-        // A selection that lands exactly on a highlight opens as that
-        // highlight, so `h` toggles it off instead of stacking a second one.
-        let existing = self.highlight_at(&selection.cfi);
-        let (note, color) = match &existing {
-            Some(a) => (a.note.as_str(), Some(a.color.as_str())),
-            None => ("", None),
-        };
-        self.show_card(note, color, existing.is_some(), selection.rect);
+        if self.effective_prefs().hide_selection_menu {
+            self.selection_bar.hide();
+        } else {
+            let existing = self.highlight_at(&selection.cfi);
+            let (note, color) = match &existing {
+                Some(a) => (a.note.as_str(), Some(a.color.as_str())),
+                None => ("", None),
+            };
+            self.show_card(note, color, existing.is_some(), selection.rect);
+        }
         self.focus.replace(Some(Focus::Text(selection)));
     }
 
@@ -2026,12 +2031,16 @@ impl Window {
             None => self.last_color.borrow().clone(),
         };
         self.last_color.replace(color.clone());
-        // A note typed into the card is saved with the highlight.
-        let note = self.selection_bar.note();
         let focus = self.focus.take();
+        let card_open = self.selection_bar.is_open();
         self.selection_bar.hide();
         match focus {
             Some(Focus::Text(s)) => {
+                let note = if card_open {
+                    self.selection_bar.note()
+                } else {
+                    self.highlight_at(&s.cfi).map(|a| a.note).unwrap_or_default()
+                };
                 self.highlight_from(&s, &color, &note);
             }
             Some(Focus::Highlight(id)) => {

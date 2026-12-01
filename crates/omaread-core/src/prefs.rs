@@ -39,6 +39,7 @@ pub struct ReaderPrefs {
     pub columns: u32,
     pub flow: Flow,
     pub publisher: Publisher,
+    pub hide_selection_menu: bool,
     /// `None` follows Omarchy; otherwise a theme id (see [`crate::themes`]).
     pub theme: Option<String>,
 }
@@ -56,6 +57,7 @@ impl Default for ReaderPrefs {
             columns: 0,
             flow: Flow::Paginated,
             publisher: Publisher::Keep,
+            hide_selection_menu: false,
             theme: None,
         }
     }
@@ -93,11 +95,12 @@ mod tests {
 
     #[test]
     fn round_trips_and_fills_missing_fields() {
-        let p = ReaderPrefs { font_size: 22, theme: Some("light".into()), ..Default::default() };
+        let p = ReaderPrefs { font_size: 22, theme: Some("light".into()), hide_selection_menu: true, ..Default::default() };
         assert_eq!(ReaderPrefs::from_json(&p.to_json()), Some(p));
         let partial = ReaderPrefs::from_json(r#"{"font_size": 20}"#).unwrap();
         assert_eq!(partial.font_size, 20);
         assert_eq!(partial.line_height, 1.5);
+        assert!(!partial.hide_selection_menu);
     }
 
     #[test]

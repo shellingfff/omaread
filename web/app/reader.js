@@ -210,6 +210,7 @@ let prefs = {
     columns: 0,
     flow: 'paginated',
     publisher: 'keep',
+    hide_selection_menu: false,
 }
 
 const cssString = s => `"${String(s).replace(/["\\\n]/g, '')}"`
@@ -652,6 +653,9 @@ const open = async file => {
         } else draw(Overlayer.highlight, { color: colorOf(annotation.color) })
     })
     view.addEventListener('show-annotation', ({ detail: { value, range } }) => {
+        // A drag ending over a highlight can also trigger its click handler.
+        const selection = range.startContainer.ownerDocument?.getSelection()
+        if (prefs.hide_selection_menu && selection?.isCollapsed === false) return
         emit({ type: 'annotation-click', cfi: value, rect: rectOf(range) })
     })
 
@@ -968,7 +972,7 @@ globalThis.omaread = {
         visualFollow()
         visualReport()
     },
-    // Done: the selection becomes a normal one, with its card.
+    // Confirm the keyboard selection using the same path as a mouse selection.
     visualDone() {
         if (!visual) return
         const { doc, index } = visual

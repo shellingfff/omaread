@@ -32,10 +32,11 @@ enum Field {
     Width,
     Columns,
     Flow,
+    HideSelectionMenu,
     Reset,
 }
 
-const FIELDS: [Field; 13] = [
+const FIELDS: [Field; 14] = [
     Field::Scope,
     Field::Theme,
     Field::Font,
@@ -48,6 +49,7 @@ const FIELDS: [Field; 13] = [
     Field::Width,
     Field::Columns,
     Field::Flow,
+    Field::HideSelectionMenu,
     Field::Reset,
 ];
 
@@ -159,6 +161,11 @@ impl SettingsView {
             .xalign(0.0)
             .css_classes(["caption"])
             .build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&list)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .build();
         let root = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
@@ -168,7 +175,7 @@ impl SettingsView {
             .css_classes(["card", "side-panel"])
             .build();
         root.append(&head);
-        root.append(&list);
+        root.append(&scroller);
         root.append(&note);
         root.append(&hint);
 
@@ -303,6 +310,10 @@ impl SettingsView {
                     Flow::Paginated => "pages".into(),
                     Flow::Scrolled => "scroll".into(),
                 },
+                Field::HideSelectionMenu => {
+                    value.add_css_class(on_off_class(p.hide_selection_menu));
+                    on_off(p.hide_selection_menu)
+                }
                 Field::Reset => {
                     value.add_css_class("action");
                     match self.scope.get() {
@@ -353,6 +364,7 @@ fn label_of(field: Field) -> &'static str {
         Field::Width => "Max width",
         Field::Columns => "Columns",
         Field::Flow => "Layout",
+        Field::HideSelectionMenu => "Hide selection menu",
         Field::Reset => "Use the defaults for this book",
     }
 }
@@ -372,6 +384,7 @@ fn description_of(field: Field) -> &'static str {
         Field::Width => "Widest a column of text is allowed to grow",
         Field::Columns => "Fit one or two columns, or fix the count",
         Field::Flow => "Turn pages, or scroll the chapter",
+        Field::HideSelectionMenu => "Hide the pop-up when you select text",
         Field::Reset => "Drop this book's own settings",
     }
 }
@@ -436,6 +449,7 @@ fn step_field(p: &mut ReaderPrefs, field: Field, step: i32, themes: &[ThemeChoic
         Field::Width => p.max_width = (p.max_width as i32 + step * 40).clamp(prefs::MAX_WIDTH.0 as i32, prefs::MAX_WIDTH.1 as i32) as u32,
         Field::Columns => p.columns = cycle(&[0, 1, 2], &p.columns, step),
         Field::Flow => p.flow = cycle(&[Flow::Paginated, Flow::Scrolled], &p.flow, step),
+        Field::HideSelectionMenu => p.hide_selection_menu = !p.hide_selection_menu,
         Field::Publisher => p.publisher = cycle(&[Publisher::Keep, Publisher::Fonts, Publisher::All], &p.publisher, step),
         Field::Scope | Field::Reset => {}
     }
