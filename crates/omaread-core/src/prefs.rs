@@ -42,6 +42,7 @@ pub struct ReaderPrefs {
     pub scroll_zoom: u32,
     pub publisher: Publisher,
     pub hide_selection_menu: bool,
+    pub auto_copy_selection: bool,
     /// `None` follows Omarchy; otherwise a theme id (see [`crate::themes`]).
     pub theme: Option<String>,
 }
@@ -61,6 +62,7 @@ impl Default for ReaderPrefs {
             scroll_zoom: DEFAULT_SCROLL_ZOOM,
             publisher: Publisher::Keep,
             hide_selection_menu: false,
+            auto_copy_selection: false,
             theme: None,
         }
     }
@@ -101,13 +103,21 @@ mod tests {
 
     #[test]
     fn round_trips_and_fills_missing_fields() {
-        let p = ReaderPrefs { font_size: 22, scroll_zoom: 120, theme: Some("light".into()), hide_selection_menu: true, ..Default::default() };
+        let p = ReaderPrefs {
+            font_size: 22,
+            scroll_zoom: 120,
+            theme: Some("light".into()),
+            hide_selection_menu: true,
+            auto_copy_selection: true,
+            ..Default::default()
+        };
         assert_eq!(ReaderPrefs::from_json(&p.to_json()), Some(p));
         let partial = ReaderPrefs::from_json(r#"{"font_size": 20}"#).unwrap();
         assert_eq!(partial.font_size, 20);
         assert_eq!(partial.scroll_zoom, 100);
         assert_eq!(partial.line_height, 1.5);
         assert!(!partial.hide_selection_menu);
+        assert!(!partial.auto_copy_selection);
     }
 
     #[test]

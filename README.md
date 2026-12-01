@@ -181,6 +181,8 @@ book's theme.
 
 Turn on **Hide selection menu** to select text without opening the pop-up.
 Selection shortcuts such as `y` to copy and `h` to highlight still work.
+Turn on **Auto-copy selection** to copy text to the clipboard as soon as you
+finish selecting it.
 
 For hyphenation, install the dictionaries: `sudo pacman -S hyphen-en hyphen-es`.
 

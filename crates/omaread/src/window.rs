@@ -1909,10 +1909,15 @@ impl Window {
     }
 
     fn show_selection(&self, selection: Selection) {
-        if selection.text.trim().is_empty() {
+        let text = selection.text.trim();
+        if text.is_empty() {
             return;
         }
-        if self.effective_prefs().hide_selection_menu {
+        let prefs = self.effective_prefs();
+        if prefs.auto_copy_selection {
+            self.window.clipboard().set_text(text);
+        }
+        if prefs.hide_selection_menu {
             self.selection_bar.hide();
         } else {
             let existing = self.highlight_at(&selection.cfi);

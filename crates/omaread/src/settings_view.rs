@@ -33,10 +33,11 @@ enum Field {
     Columns,
     Flow,
     HideSelectionMenu,
+    AutoCopySelection,
     Reset,
 }
 
-const FIELDS: [Field; 14] = [
+const FIELDS: [Field; 15] = [
     Field::Scope,
     Field::Theme,
     Field::Font,
@@ -50,6 +51,7 @@ const FIELDS: [Field; 14] = [
     Field::Columns,
     Field::Flow,
     Field::HideSelectionMenu,
+    Field::AutoCopySelection,
     Field::Reset,
 ];
 
@@ -314,6 +316,10 @@ impl SettingsView {
                     value.add_css_class(on_off_class(p.hide_selection_menu));
                     on_off(p.hide_selection_menu)
                 }
+                Field::AutoCopySelection => {
+                    value.add_css_class(on_off_class(p.auto_copy_selection));
+                    on_off(p.auto_copy_selection)
+                }
                 Field::Reset => {
                     value.add_css_class("action");
                     match self.scope.get() {
@@ -365,6 +371,7 @@ fn label_of(field: Field) -> &'static str {
         Field::Columns => "Columns",
         Field::Flow => "Layout",
         Field::HideSelectionMenu => "Hide selection menu",
+        Field::AutoCopySelection => "Auto-copy selection",
         Field::Reset => "Use the defaults for this book",
     }
 }
@@ -385,6 +392,7 @@ fn description_of(field: Field) -> &'static str {
         Field::Columns => "Fit one or two columns, or fix the count",
         Field::Flow => "Turn pages, or scroll the chapter",
         Field::HideSelectionMenu => "Hide the pop-up when you select text",
+        Field::AutoCopySelection => "Copy text to the clipboard when you select it",
         Field::Reset => "Drop this book's own settings",
     }
 }
@@ -450,6 +458,7 @@ fn step_field(p: &mut ReaderPrefs, field: Field, step: i32, themes: &[ThemeChoic
         Field::Columns => p.columns = cycle(&[0, 1, 2], &p.columns, step),
         Field::Flow => p.flow = cycle(&[Flow::Paginated, Flow::Scrolled], &p.flow, step),
         Field::HideSelectionMenu => p.hide_selection_menu = !p.hide_selection_menu,
+        Field::AutoCopySelection => p.auto_copy_selection = !p.auto_copy_selection,
         Field::Publisher => p.publisher = cycle(&[Publisher::Keep, Publisher::Fonts, Publisher::All], &p.publisher, step),
         Field::Scope | Field::Reset => {}
     }
