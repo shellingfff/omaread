@@ -25,6 +25,9 @@ let highlights = new Map()
 let bookmarks = []
 // The live selection: where it is, so it can be highlighted.
 let selection = null
+// The click that activates the window can reach the book just after focus.
+const REFOCUS_CLICK_DELAY = 150
+let refocusClickUntil = -Infinity
 // Bumped to cancel a running search.
 let searchToken = 0
 
@@ -370,7 +373,7 @@ const reportSelection = (doc, index) => {
     }
     const range = sel.getRangeAt(0)
     const cfi = view.getCFI(index, range)
-    selection = { index, range, cfi }
+    selection = { index, range: range.cloneRange(), cfi }
     emit({
         type: 'selection',
         text: sel.toString(),
@@ -382,6 +385,24 @@ const reportSelection = (doc, index) => {
         context: passageOf(range),
         before: textBefore(range),
     })
+    return true
+}
+
+// Restore the DOM range silently so returning cannot copy over the clipboard.
+const restoreSelection = saved => {
+    if (!saved || saved !== selection) return false
+    const { range } = saved
+    const doc = range.startContainer.ownerDocument
+    if (range.collapsed || !doc?.defaultView?.frameElement?.isConnected) return false
+    const sel = doc.getSelection()
+    if (!sel) return false
+    if (!sel.isCollapsed) {
+        const current = sel.getRangeAt(0)
+        return current.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+            current.compareBoundaryPoints(Range.END_TO_END, range) === 0
+    }
+    sel.removeAllRanges()
+    sel.addRange(range.cloneRange())
     return true
 }
 
@@ -589,6 +610,7 @@ const tocOf = (items, depth = 0) => depth > 8 || !Array.isArray(items) ? [] : it
     }))
 
 const open = async file => {
+    omaread.clearSelection()
     view?.close()
     view?.remove()
     const book = await makeBook(file)
@@ -628,10 +650,20 @@ const open = async file => {
         // otherwise grow the iframe that defines the vh (endless blank page).
         resolveDocumentViewportUnits(doc, innerWidth, innerHeight)
         markPublisherHeadings(doc, book.toc)
-        doc.addEventListener('pointerup', () => setTimeout(() => {
-            if (visual) return
-            reportSelection(doc, index)
-        }))
+        let refocusSelection = null
+        doc.addEventListener('pointerdown', e => {
+            refocusSelection = e.button === 0 && performance.now() <= refocusClickUntil &&
+                selection?.range.startContainer.ownerDocument === doc ? selection : null
+            refocusClickUntil = -Infinity
+        })
+        doc.addEventListener('pointercancel', () => { refocusSelection = null })
+        doc.addEventListener('pointerup', () => {
+            const saved = refocusSelection
+            refocusSelection = null
+            setTimeout(() => {
+                if (!visual && !restoreSelection(saved)) reportSelection(doc, index)
+            })
+        })
         doc.addEventListener('click', e => {
             if (visual || hints || e.target.closest?.('a[href]')) return
             const image = e.target.closest?.('img, svg')
@@ -723,6 +755,15 @@ globalThis.omaread = {
     clearSelection() {
         selection?.range?.startContainer?.ownerDocument?.getSelection()?.removeAllRanges()
         selection = null
+        refocusClickUntil = -Infinity
+    },
+    setWindowActive({ active, hasSelection }) {
+        if (!hasSelection || !selection) refocusClickUntil = -Infinity
+        else if (!active) refocusClickUntil = Infinity
+        else if (refocusClickUntil === Infinity) {
+            refocusClickUntil = performance.now() + REFOCUS_CLICK_DELAY
+            restoreSelection(selection)
+        }
     },
     async ttsStart({ fromSelection = false, session, resumeCfi = null } = {}) {
         ttsSession = session

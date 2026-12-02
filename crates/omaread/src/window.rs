@@ -561,6 +561,20 @@ impl Window {
                 glib::Propagation::Proceed
             }
         });
+        win.window.connect_is_active_notify({
+            let win = Rc::downgrade(&win);
+            move |window| {
+                if let Some(win) = win.upgrade()
+                    && win.stack.visible_child_name().as_deref() == Some(READER)
+                {
+                    let focus = serde_json::json!({
+                        "active": window.is_active(),
+                        "hasSelection": matches!(*win.focus.borrow(), Some(Focus::Text(_))),
+                    });
+                    win.reader.call("setWindowActive", &focus.to_string());
+                }
+            }
+        });
         win.fit_panels(win.window.width());
         win.window.connect_notify_local(Some("width"), {
             let win = Rc::downgrade(&win);
@@ -805,14 +819,8 @@ impl Window {
                 if self.visual.replace(false) {
                     self.mode_hint.set_visible(false);
                 }
-                match self.visual_then.take() {
-                    Some(Action::Copy) => {
-                        self.window.clipboard().set_text(selection.text.trim());
-                        self.show_toast("Copied", false);
-                        self.close_selection();
-                    }
-                    _ => self.show_selection(selection),
-                }
+                let copy = self.visual_then.take() == Some(Action::Copy);
+                self.show_selection(selection, copy);
             }
             Event::Visual { active, text } => self.show_visual(active, &text),
             Event::Hints { active } => self.hints.set(active),
@@ -1908,16 +1916,19 @@ impl Window {
         }
     }
 
-    fn show_selection(&self, selection: Selection) {
+    fn show_selection(&self, selection: Selection, copy: bool) {
         let text = selection.text.trim();
         if text.is_empty() {
             return;
         }
         let prefs = self.effective_prefs();
-        if prefs.auto_copy_selection {
+        if copy || prefs.auto_copy_selection {
             self.window.clipboard().set_text(text);
         }
-        if prefs.hide_selection_menu {
+        if copy {
+            self.show_toast("Copied", false);
+        }
+        if copy || prefs.hide_selection_menu {
             self.selection_bar.hide();
         } else {
             let existing = self.highlight_at(&selection.cfi);
@@ -2138,14 +2149,22 @@ impl Window {
     }
 
     fn copy_focus(&self) {
-        let text = match self.focus.borrow().as_ref() {
-            Some(Focus::Text(s)) => s.text.clone(),
-            Some(Focus::Highlight(id)) => self.annotations.borrow().iter().find(|a| a.id == *id).map(|a| a.text.clone()).unwrap_or_default(),
+        let (text, keep_selection) = match self.focus.borrow().as_ref() {
+            Some(Focus::Text(s)) => (s.text.clone(), true),
+            Some(Focus::Highlight(id)) => {
+                let text = self.annotations.borrow().iter().find(|a| a.id == *id).map(|a| a.text.clone()).unwrap_or_default();
+                (text, false)
+            }
             None => return,
         };
         self.window.clipboard().set_text(text.trim());
         self.show_toast("Copied", false);
-        self.close_selection();
+        if keep_selection {
+            self.selection_bar.hide();
+            self.reader.view.grab_focus();
+        } else {
+            self.close_selection();
+        }
     }
 
     fn close_selection(&self) {
